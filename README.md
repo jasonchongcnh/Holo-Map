@@ -78,3 +78,7 @@ python -m http.server 8000
 Open `http://localhost:8000/`. MapLibre and OpenFreeMap assets require internet access. Coordinates stay in your browser/bridge, but external map requests reveal the viewed map area. No offline map support is implemented. There is no project license yet.
 
 API references: [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site), [WebSocket server TLS/origins](https://websockets.readthedocs.io/en/stable/reference/asyncio/server.html), [Web Serial](https://developer.chrome.com/docs/capabilities/serial).
+
+## Archived prototype
+
+The earlier USB/skyplot files are preserved in [archive/usb-reader](archive/usb-reader/). See [archive notes](archive/README.md) for the folder layout.

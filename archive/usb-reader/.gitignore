@@ -1,0 +1,5 @@
+.qoder/
+.vscode/
+.DS_Store
+Thumbs.db
+site/
