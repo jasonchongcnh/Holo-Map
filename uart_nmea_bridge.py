@@ -54,6 +54,11 @@ def parse_args():
     parser.add_argument("--allow-origin", action="append", default=[], help="Additional exact browser origin; repeat as needed")
     parser.add_argument("--certfile", help="TLS certificate chain for direct WSS")
     parser.add_argument("--keyfile", help="TLS private key for direct WSS")
+    parser.add_argument("--mqtt-broker", help="MQTT broker hostname (enables MQTT NMEA forwarding; disabled by default)")
+    parser.add_argument("--mqtt-port", type=int, default=1883, help="MQTT broker port")
+    parser.add_argument("--mqtt-topic", default="holo-map/nmea", help="MQTT topic to subscribe for NMEA sentences")
+    parser.add_argument("--mqtt-user", help="MQTT username")
+    parser.add_argument("--mqtt-password", help="MQTT password")
     args = parser.parse_args()
     if bool(args.certfile) != bool(args.keyfile):
         parser.error("--certfile and --keyfile must be provided together")
@@ -100,6 +105,56 @@ async def main():
     print(f"WebSocket listening on {scheme}://{args.host}:{args.ws_port}")
     print(f"Allowed browser origins: {', '.join(origins)}")
     framer = LineFramer()
+    loop = asyncio.get_running_loop()
+
+    # Optional MQTT forwarding: subscribes to an MQTT topic and republishes
+    # received NMEA sentences to connected WebSocket browsers.
+    # Default: disabled. Enable with --mqtt-broker.
+    # NOTE: Mosquitto is used for local testing; for production/cloud
+    # deployment, update the broker address and enable TLS/auth as needed.
+    mqtt_client = None
+    if args.mqtt_broker:
+        try:
+            import paho.mqtt.client as mqtt
+        except ImportError:
+            print("paho-mqtt is required for MQTT support. Install with: pip install paho-mqtt",
+                  file=sys.stderr)
+            raise SystemExit(1)
+
+        mqtt_client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
+        if args.mqtt_user:
+            mqtt_client.username_pw_set(args.mqtt_user, args.mqtt_password)
+
+        def on_connect(client, userdata, flags, rc, properties=None):
+            if rc == 0:
+                print(f"Connected to MQTT broker {args.mqtt_broker}:{args.mqtt_port}")
+                client.subscribe(args.mqtt_topic)
+                print(f"Subscribed to MQTT topic: {args.mqtt_topic}")
+            else:
+                print(f"Failed to connect to MQTT broker, return code: {rc}")
+
+        def on_message(client, userdata, msg):
+            try:
+                line = msg.payload.decode("ascii").strip()
+            except UnicodeDecodeError:
+                return
+            if not line.startswith("$"):
+                return
+            for ws in tuple(clients):
+                asyncio.run_coroutine_threadsafe(send_line(ws, line), loop)
+
+        mqtt_client.on_connect = on_connect
+        mqtt_client.on_message = on_message
+
+        try:
+            mqtt_client.connect(args.mqtt_broker, args.mqtt_port, keepalive=60)
+            mqtt_client.loop_start()
+            print(f"MQTT forwarding enabled: broker={args.mqtt_broker}:{args.mqtt_port}, "
+                  f"topic={args.mqtt_topic}")
+        except Exception as exc:
+            print(f"Cannot connect to MQTT broker {args.mqtt_broker}:{exc}", file=sys.stderr)
+            raise SystemExit(1)
+
     try:
         async with serve(websocket_handler, args.host, args.ws_port,
                          origins=origins, ssl=tls, max_size=4096,
@@ -109,6 +164,9 @@ async def main():
                 for line in framer.feed(chunk):
                     await asyncio.gather(*(send_line(client, line) for client in tuple(clients)))
     finally:
+        if mqtt_client:
+            mqtt_client.loop_stop()
+            mqtt_client.disconnect()
         uart.close()
 
 
