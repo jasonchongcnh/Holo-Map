@@ -125,14 +125,25 @@ clock. Recording continues without a browser or network connection. Restarting
 the service during the same boot resumes the same trip. Wait for GPS lock
 before driving and keep the Pi clock set for accurate GPX timestamps.
 
-On your phone on the same Wi-Fi, open `http://PI-IP:8765/trips` using the Pi's
-actual address. Tap a trip to download a GPX snapshot. On the Holo-Map trip
-dashboard, the onboard GPX link opens this list using the configured bridge.
-The GitHub Pages dashboard requires a reachable `wss://` bridge. A TLS reverse
-proxy used with it must also forward `/trips` and `/trips/*` to the bridge.
-The supplied service is for a trusted LAN. Anyone who can reach its HTTP port
-can download the recorded locations. For remote access use a private network
-or an authenticated HTTPS proxy, and keep the bridge port off the public internet.
+### Connect from your phone with Tailscale
+
+Install Tailscale on the Pi and phone and sign both into the same tailnet.
+The boot service listens on loopback. On the Pi run:
+
+```sh
+sudo tailscale serve --bg http://127.0.0.1:8765
+tailscale serve status
+```
+
+Follow the prompt to enable HTTPS if needed. Use the full HTTPS hostname
+printed by Serve. On your phone, open that URL with `/trips` appended to
+download a GPX. For live GPS, open the GitHub Pages trip dashboard and enter
+the same hostname with `wss://` in the bridge field. Serve forwards both
+requests to the same bridge. Access is controlled by your tailnet policy.
+
+If you installed an earlier service that binds to all interfaces, copy the
+updated service file again and run `systemctl --user daemon-reload` and
+`systemctl --user restart holo-map.service` before using Serve.
 
 After pulling future updates, run `systemctl --user restart holo-map.service`.
 If the checkout is elsewhere, adjust both paths in the installed service file.
