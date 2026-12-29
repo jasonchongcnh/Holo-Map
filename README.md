@@ -45,6 +45,23 @@ python uart_nmea_bridge.py --host 0.0.0.0 --certfile /path/fullchain.pem --keyfi
 
 Enter `wss://YOUR-CERTIFICATE-HOSTNAME:8765`. Private keys stay on the Pi; `.gitignore` excludes common key files. No key or certificate is bundled.
 
+### MQTT forwarding (testing with Mosquitto)
+
+The UART bridge can also subscribe to an MQTT broker and republish received NMEA sentences to connected WebSocket browsers. This lets an ESP32 or another device publish NMEA to MQTT instead of connecting directly to the bridge.
+
+Enable it with `--mqtt-broker`:
+
+```sh
+python uart_nmea_bridge.py --device /dev/serial0 --baud 115200 \
+  --mqtt-broker test.mosquitto.org --mqtt-topic holo-map/nmea
+```
+
+Optional flags: `--mqtt-port` (default `1883`), `--mqtt-user`, `--mqtt-password`.
+
+**NOTE:** Mosquitto is used for local testing only; it is known to be unstable. For production or cloud deployment, replace the broker address with your own MQTT server and configure TLS/authentication as needed.
+
+The browser-facing WebSocket interface is unchanged—open `bds_map.html` and enter the bridge's WebSocket address as usual.
+
 ### Local HTTP on the Pi
 
 For a trusted local network without TLS, serve this folder on the Pi:
