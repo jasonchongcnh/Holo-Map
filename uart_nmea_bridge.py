@@ -9,6 +9,8 @@ import sys
 import serial
 from websockets.asyncio.server import serve
 
+from gps_trips import TripRecorder
+
 DEFAULT_ORIGINS = (
     "https://jasonchongcnh.github.io",
     "http://localhost:8000",
@@ -59,6 +61,7 @@ def parse_args():
     parser.add_argument("--mqtt-topic", default="holo-map/nmea", help="MQTT topic to subscribe for NMEA sentences")
     parser.add_argument("--mqtt-user", help="MQTT username")
     parser.add_argument("--mqtt-password", help="MQTT password")
+    parser.add_argument("--trip-dir", help="Enable onboard recording to this directory")
     args = parser.parse_args()
     if bool(args.certfile) != bool(args.keyfile):
         parser.error("--certfile and --keyfile must be provided together")
@@ -69,6 +72,7 @@ def parse_args():
 
 async def main():
     args = parse_args()
+    recorder = TripRecorder(args.trip_dir) if args.trip_dir else None
     tls = None
     if args.certfile:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -157,11 +161,14 @@ async def main():
 
     try:
         async with serve(websocket_handler, args.host, args.ws_port,
+                         process_request=recorder.response if recorder else None,
                          origins=origins, ssl=tls, max_size=4096,
                          max_queue=8, close_timeout=2):
             while True:
                 chunk = await asyncio.to_thread(uart.read, max(1, min(uart.in_waiting, 4096)))
                 for line in framer.feed(chunk):
+                    if recorder:
+                        await asyncio.to_thread(recorder.record, line)
                     await asyncio.gather(*(send_line(client, line) for client in tuple(clients)))
     finally:
         if mqtt_client:

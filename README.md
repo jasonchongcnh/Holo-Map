@@ -99,3 +99,40 @@ API references: [GitHub Pages](https://docs.github.com/en/pages/getting-started-
 ## Archived prototype
 
 The earlier USB/skyplot files are preserved in [archive/usb-reader](archive/usb-reader/). See [archive notes](archive/README.md) for the folder layout.
+
+## Automatic recording on Raspberry Pi
+
+With Holo-Map checked out at `~/Holo-Map`, connect the GPS to the Pi and stop any
+manually running UART bridge before enabling this service. Use the Pi account
+that has access to the serial device. The service uses the default UART
+`/dev/serial0` at 115200 baud.
+
+```sh
+cd ~/Holo-Map
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+mkdir -p ~/.config/systemd/user
+cp deploy/holo-map.service ~/.config/systemd/user/
+sudo loginctl enable-linger "$(id -un)"
+systemctl --user daemon-reload
+systemctl --user enable --now holo-map.service
+journalctl --user -u holo-map.service -n 30
+```
+
+The Pi writes one trip per boot to `~/.local/share/holo-map/trips/`. It saves
+valid checksummed GGA or RMC fixes at most once per second, using the Pi's UTC
+clock. Recording continues without a browser or network connection. Restarting
+the service during the same boot resumes the same trip. Wait for GPS lock
+before driving and keep the Pi clock set for accurate GPX timestamps.
+
+On your phone on the same Wi-Fi, open `http://PI-IP:8765/trips` using the Pi's
+actual address. Tap a trip to download a GPX snapshot. On the Holo-Map trip
+dashboard, the onboard GPX link opens this list using the configured bridge.
+The GitHub Pages dashboard requires a reachable `wss://` bridge. A TLS reverse
+proxy used with it must also forward `/trips` and `/trips/*` to the bridge.
+The supplied service is for a trusted LAN. Anyone who can reach its HTTP port
+can download the recorded locations. For remote access use a private network
+or an authenticated HTTPS proxy, and keep the bridge port off the public internet.
+
+After pulling future updates, run `systemctl --user restart holo-map.service`.
+If the checkout is elsewhere, adjust both paths in the installed service file.

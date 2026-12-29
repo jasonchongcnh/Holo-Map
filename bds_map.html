@@ -40,6 +40,7 @@
   </div>
 
   <p class="hint" id="modeHint">GitHub Pages 需要可連線且憑證有效的 wss:// 橋接服務。直接透過 USB 連接電腦，請用 <a href="./raspberry_pi.html">USB 序列埠頁面</a>。</p>
+  <p class="hint"><a id="piTrips" href="#bridgeUrl">下載樹莓派自動記錄的 GPX</a></p>
   <div class="row"><button id="btnRecord" class="primary" type="button" aria-pressed="false">開始一段路</button><button id="btnCenter" type="button" disabled>車輛置中</button></div>
   <div class="grid">
     <div class="field"><span>目前座標</span><b id="coord">—</b></div>
@@ -433,6 +434,18 @@
     map.on('error', () => { if (!isRecording && !pendingTracks.size) setStatus('地圖底圖載入失敗，請確認此裝置可連上網路。', 'err'); });
   } else setStatus('無法載入地圖程式，請確認網路連線後重新整理。', 'err');
 
+  $('piTrips').addEventListener('click', (event) => {
+    try {
+      const address = new URL(resolveBridgeUrl());
+      address.protocol = address.protocol === 'wss:' ? 'https:' : 'http:';
+      address.pathname = '/trips';
+      address.search = '';
+      $('piTrips').href = address.href;
+    } catch (error) {
+      event.preventDefault();
+      setStatus(error.message, 'err');
+    }
+  });
   $('btnRecord').addEventListener('click', () => setRecording(!isRecording));
   $('btnCenter').addEventListener('click', () => { if (latestPosition && map) map.easeTo({ center: latestPosition, zoom: Math.max(map.getZoom(), 15) }); });
   $('btnFit').addEventListener('click', () => fitCoordinates(currentPoints));

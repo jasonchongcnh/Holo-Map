@@ -1,0 +1,12 @@
+[Unit]
+Description=Holo-Map onboard GPS recording
+
+[Service]
+WorkingDirectory=%h/Holo-Map
+ExecStart=%h/Holo-Map/.venv/bin/python %h/Holo-Map/uart_nmea_bridge.py --host 0.0.0.0 --trip-dir %h/.local/share/holo-map/trips
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target
