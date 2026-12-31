@@ -2,6 +2,7 @@
 .vscode/
 .venv/
 .qa/
+qa_tmp/
 __pycache__/
 *.pyc
 site/

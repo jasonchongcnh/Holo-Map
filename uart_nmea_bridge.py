@@ -47,6 +47,20 @@ class LineFramer:
         return lines
 
 
+def mqtt_lines(payload):
+    """Return NMEA-looking lines from an MQTT payload; drop binary or oversized data."""
+    try:
+        text = payload.decode("ascii")
+    except (AttributeError, UnicodeDecodeError):
+        return []
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith(("$", "!")) and len(line) <= 4096:
+            lines.append(line)
+    return lines
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="/dev/serial0")
@@ -67,6 +81,8 @@ def parse_args():
         parser.error("--certfile and --keyfile must be provided together")
     if not 1 <= args.ws_port <= 65535 or args.baud <= 0:
         parser.error("Use a valid port (1..65535) and positive baud rate")
+    if not 1 <= args.mqtt_port <= 65535:
+        parser.error("Use a valid MQTT port (1..65535)")
     return args
 
 
@@ -103,6 +119,12 @@ async def main():
             clients.discard(client)
             await client.close()
 
+    async def handle_line(line):
+        # One pipeline for UART and MQTT input: record (if enabled), then fan out.
+        if recorder:
+            await asyncio.to_thread(recorder.record, line)
+        await asyncio.gather(*(send_line(client, line) for client in tuple(clients)))
+
     scheme = "wss" if tls else "ws"
     origins = list(dict.fromkeys([*DEFAULT_ORIGINS, *args.allow_origin]))
     print(f"Reading NMEA from {args.device} at {args.baud} baud")
@@ -110,6 +132,11 @@ async def main():
     print(f"Allowed browser origins: {', '.join(origins)}")
     framer = LineFramer()
     loop = asyncio.get_running_loop()
+
+    def schedule(line):
+        """Queue a line from a non-asyncio thread (the MQTT callback)."""
+        future = asyncio.run_coroutine_threadsafe(handle_line(line), loop)
+        future.add_done_callback(lambda done: None if done.cancelled() else done.exception())
 
     # Optional MQTT forwarding: subscribes to an MQTT topic and republishes
     # received NMEA sentences to connected WebSocket browsers.
@@ -138,14 +165,8 @@ async def main():
                 print(f"Failed to connect to MQTT broker, return code: {rc}")
 
         def on_message(client, userdata, msg):
-            try:
-                line = msg.payload.decode("ascii").strip()
-            except UnicodeDecodeError:
-                return
-            if not line.startswith("$"):
-                return
-            for ws in tuple(clients):
-                asyncio.run_coroutine_threadsafe(send_line(ws, line), loop)
+            for line in mqtt_lines(msg.payload):
+                schedule(line)
 
         mqtt_client.on_connect = on_connect
         mqtt_client.on_message = on_message
@@ -167,9 +188,7 @@ async def main():
             while True:
                 chunk = await asyncio.to_thread(uart.read, max(1, min(uart.in_waiting, 4096)))
                 for line in framer.feed(chunk):
-                    if recorder:
-                        await asyncio.to_thread(recorder.record, line)
-                    await asyncio.gather(*(send_line(client, line) for client in tuple(clients)))
+                    await handle_line(line)
     finally:
         if mqtt_client:
             mqtt_client.loop_stop()

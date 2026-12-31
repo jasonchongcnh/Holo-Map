@@ -9,7 +9,7 @@
 <style>
 :root{color-scheme:dark;--panel:rgba(15,23,42,.96);--field:#111c31;--line:#334155;--text:#e2e8f0;--muted:#94a3b8}*{box-sizing:border-box}html,body{height:100%;margin:0;font:14px/1.45 system-ui,"Noto Sans TC",sans-serif;background:#0b1220;color:var(--text)}#map{position:absolute;inset:0}.panel{position:absolute;z-index:5;left:12px;top:12px;width:min(370px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;background:var(--panel);border:1px solid #475569;border-radius:12px;box-shadow:0 10px 32px #0008;backdrop-filter:blur(5px)}h1{font-size:17px;margin:0 0 2px}.sub,.hint{color:var(--muted);font-size:12px;margin:0 0 10px}.row{display:flex;gap:7px;margin:7px 0}.row>*{min-width:0;flex:1}button,input[type=file]{font:inherit;color:var(--text);background:#1e293b;border:1px solid #475569;border-radius:7px;padding:8px}button{cursor:pointer;min-height:40px}button:hover:not(:disabled){background:#334155}button:disabled{opacity:.5;cursor:default}.primary{background:#0369a1;border-color:#0284c7}.recording{background:#991b1b;border-color:#ef4444}.status{padding:8px 10px;margin:8px 0;background:var(--field);border:1px solid var(--line);border-radius:7px;font-size:12px}.status.ok{color:#4ade80}.status.err{color:#fca5a5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.field{background:var(--field);padding:7px;border-radius:7px;border:1px solid #24324a}.field span{display:block;color:var(--muted);font-size:11px}.field b{font-size:12px;overflow-wrap:anywhere}.section{border-top:1px dashed #475569;margin-top:10px;padding-top:8px}.section-title{font-size:12px;font-weight:600;margin:0 0 6px}.history{font-size:12px;margin:0;padding-left:20px}.history li{margin:6px 0;overflow-wrap:anywhere}.history button{min-height:28px;padding:3px 7px;font-size:11px}.maplibregl-ctrl-group button{min-height:29px;padding:0}@media(max-width:560px){.panel{left:8px;top:8px;width:calc(100vw - 16px);max-height:55vh;padding:11px}h1{font-size:16px}}
 </style>
-<style>.bridge-label{display:block;font-size:12px;color:var(--muted);margin-top:10px}#bridgeUrl{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}#connMode{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}#mqttSettings input{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}a{color:#7dd3fc}.history button{margin:3px}</style>
+<style>.bridge-label{display:block;font-size:12px;color:var(--muted);margin-top:10px}#bridgeUrl{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}#connMode{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}#mqttSettings input{width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid #475569;border-radius:7px;padding:8px}a{color:#7dd3fc}.history button{margin:3px}#mqttTls{width:auto;min-height:0;padding:0;margin:0}.check-line{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin:9px 0 7px;cursor:pointer}</style>
 </head>
 <body>
 <div id="map" aria-label="車輛即時位置及行駛路徑地圖"></div>
@@ -34,13 +34,19 @@
     <label class="bridge-label" for="mqttHost">MQTT 主機</label>
     <input id="mqttHost" type="text" placeholder="broker.example.com" spellcheck="false" autocomplete="off">
     <div class="grid">
-      <div class="field"><span>Port</span><input id="mqttPort" type="number" placeholder="9001" value="9001"></div>
+      <div class="field"><span>Port</span><input id="mqttPort" type="number" min="1" max="65535" placeholder="9001" value="9001"></div>
       <div class="field"><span>主題 (Topic)</span><input id="mqttTopic" type="text" placeholder="holo-map/nmea" value="holo-map/nmea"></div>
+    </div>
+    <label class="check-line" for="mqttTls"><input id="mqttTls" type="checkbox"> 使用 TLS 加密連線（wss）</label>
+    <div class="grid">
+      <div class="field"><span>帳號（可留空）</span><input id="mqttUser" type="text" autocomplete="username" spellcheck="false"></div>
+      <div class="field"><span>密碼（不會儲存）</span><input id="mqttPassword" type="password" autocomplete="current-password"></div>
     </div>
   </div>
 
   <p class="hint" id="modeHint">GitHub Pages 需要可連線且憑證有效的 wss:// 橋接服務。直接透過 USB 連接電腦，請用 <a href="./raspberry_pi.html">USB 序列埠頁面</a>。</p>
-  <p class="hint"><a id="piTrips" href="#bridgeUrl">下載樹莓派自動記錄的 GPX</a></p>
+  <p class="hint" id="modeHintMqtt" style="display:none">MQTT 模式直接向 Broker 訂閱 NMEA。HTTPS 頁面必須勾選 TLS（wss）；Port 依 Broker 設定（ws 常見 9001，wss 常見 8884 或 8084）。</p>
+  <p class="hint"><a id="piTrips" href="#">下載樹莓派自動記錄的 GPX</a></p>
   <div class="row"><button id="btnRecord" class="primary" type="button" aria-pressed="false">開始一段路</button><button id="btnCenter" type="button" disabled>車輛置中</button></div>
   <div class="grid">
     <div class="field"><span>目前座標</span><b id="coord">—</b></div>
@@ -234,49 +240,70 @@
     }
   }
   function disconnectMqtt() {
-    if (mqttClient) {
-      try { mqttClient.disconnect(); } catch (_) {}
-      mqttClient = null;
+    clearTimeout(reconnectTimer); reconnectTimer = 0;
+    const previous = mqttClient;
+    mqttClient = null;
+    if (previous) {
+      try { previous.disconnect(); } catch (_) { /* already closed */ }
     }
   }
-
+  function resolveMqttSettings() {
+    const host = $('mqttHost').value.trim();
+    const portText = $('mqttPort').value.trim() || '9001';
+    const port = /^\d{1,5}$/.test(portText) ? Number(portText) : NaN;
+    const topic = $('mqttTopic').value.trim() || 'holo-map/nmea';
+    const tls = $('mqttTls').checked === true;
+    if (!host) throw new Error('請填入 MQTT 主機位址。');
+    if (/[\s/]/.test(host) || host.includes('://')) throw new Error('MQTT 主機只填 hostname 或 IP，不要包含 ws://、wss:// 或路徑。');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MQTT Port 必須是 1 到 65535 之間的整數。');
+    if (location.protocol === 'https:' && !tls) throw new Error('HTTPS 頁面需要勾選「使用 TLS 加密連線（wss）」才能連線 MQTT。');
+    return { host, port, topic, tls, user: $('mqttUser').value.trim(), password: $('mqttPassword').value };
+  }
   function connectMqtt() {
     if (!isRecording) return;
     if (!window.Paho || !window.Paho.MQTT) {
       setStatus('MQTT 程式庫尚未載入，請重新整理或改用 WebSocket。', 'err');
       return;
     }
-    const host = $('mqttHost').value.trim();
-    const port = parseInt($('mqttPort').value || '9001', 10);
-    const topic = $('mqttTopic').value.trim() || 'holo-map/nmea';
-    if (!host) { setStatus('請填入 MQTT 主機位址。', 'err'); return; }
+    let settings;
+    try { settings = resolveMqttSettings(); }
+    catch (error) { setStatus(error.message || String(error), 'err'); return; }
+    disconnectMqtt();
     const clientId = 'holo-map-' + Math.random().toString(16).slice(2, 10);
     try {
-      mqttClient = new Paho.MQTT.Client(host, port, '/mqtt', clientId);
-      mqttClient.onConnectionLost = (response) => {
-        if (!isRecording) return;
+      const client = new Paho.MQTT.Client(settings.host, settings.port, '/mqtt', clientId);
+      mqttClient = client;
+      client.onConnectionLost = () => {
+        if (!isRecording || mqttClient !== client) return;
+        mqttClient = null;
         setStatus('MQTT 連線中斷；5 秒後重新連接。', 'err');
         clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => { reconnectTimer = 0; if (isRecording) connectMqtt(); }, 5000);
       };
-      mqttClient.onMessageArrived = (message) => {
-        if (!isRecording || !mqttClient) return;
+      client.onMessageArrived = (message) => {
+        if (!isRecording || mqttClient !== client) return;
         const line = message.payloadString;
-        if (line && line.startsWith('$')) handleNmea(line);
+        if (typeof line !== 'string') return;
+        line.split(/\r?\n/).forEach((entry) => { if (entry.startsWith('$')) handleNmea(entry); });
       };
-      mqttClient.connect({
+      const options = {
+        useSSL: settings.tls,
         onSuccess: () => {
-          if (isRecording && mqttClient) {
-            mqttClient.subscribe(topic);
-            setStatus('MQTT 已連線，等待北斗定位資料…', 'ok');
-          }
+          if (!isRecording || mqttClient !== client) return;
+          client.subscribe(settings.topic);
+          setStatus('MQTT 已連線，等待北斗定位資料…', 'ok');
         },
         onFailure: (response) => {
+          if (mqttClient !== client) return;
+          mqttClient = null;
           if (isRecording) setStatus('MQTT 連線失敗：' + (response.errorMessage || response.errorCode), 'err');
         }
-      });
+      };
+      if (settings.user) { options.userName = settings.user; options.password = settings.password; }
+      client.connect(options);
       setStatus('正在連接 MQTT 代理…');
     } catch (error) {
+      mqttClient = null;
       setStatus(`無法連接 MQTT：${error.message || error}`, 'err');
     }
   }
@@ -319,7 +346,7 @@
           resolveBridgeUrl();
         } else {
           if (!window.Paho || !window.Paho.MQTT) throw new Error('MQTT 程式庫尚未載入，請重新整理。');
-          if (!$('mqttHost').value.trim()) throw new Error('請填入 MQTT 主機位址。');
+          resolveMqttSettings();
         }
       } catch (error) { setStatus(error.message || String(error), 'err'); return; }
     }
@@ -329,7 +356,7 @@
     button.classList.toggle('recording', active); button.classList.toggle('primary', !active);
     button.setAttribute('aria-pressed', String(active));
     $('btnCenter').disabled = !active;
-    $('bridgeUrl').disabled = active;
+    ['connMode', 'bridgeUrl', 'mqttHost', 'mqttPort', 'mqttTopic', 'mqttTls', 'mqttUser', 'mqttPassword'].forEach((id) => { $(id).disabled = active; });
     if (active) {
       currentPoints = []; currentStartedAt = new Date().toISOString(); currentEntry = null; currentExported = false;
       currentName = `行程 ${new Date().toLocaleString('zh-TW')}`;
@@ -463,9 +490,8 @@
     const isMqtt = mode === 'mqtt';
     $('wsSettings').style.display = isMqtt ? 'none' : 'block';
     $('mqttSettings').style.display = isMqtt ? 'block' : 'none';
-    const hint = $('modeHint');
-    if (isMqtt) hint.textContent = 'MQTT 模式下，將直接訂閱 MQTT 主題並顯示北斗定位。請先在 Raspberry Pi 或雲端啟用 MQTT Broker（例如 Mosquitto）。';
-    else hint.textContent = 'GitHub Pages 需要可連線且憑證有效的 wss:// 橋接服務。直接透過 USB 連接電腦，請用 ./raspberry_pi.html USB 序列埠頁面。';
+    $('modeHint').style.display = isMqtt ? 'none' : 'block';
+    $('modeHintMqtt').style.display = isMqtt ? 'block' : 'none';
     try { localStorage.setItem('holo-map-conn-mode-v1', mode); } catch (_) {}
   }
 
@@ -474,11 +500,14 @@
       localStorage.setItem(MQTT_KEY, JSON.stringify({
         host: $('mqttHost').value.trim(),
         port: $('mqttPort').value.trim(),
-        topic: $('mqttTopic').value.trim()
+        topic: $('mqttTopic').value.trim(),
+        tls: $('mqttTls').checked === true,
+        user: $('mqttUser').value.trim()
       }));
     } catch (_) {}
   }
 
+  $('mqttTls').checked = location.protocol === 'https:';
   try {
     const savedMode = localStorage.getItem('holo-map-conn-mode-v1');
     if (savedMode === 'mqtt') $('connMode').value = 'mqtt';
@@ -488,6 +517,8 @@
       if (parsed.host) $('mqttHost').value = parsed.host;
       if (parsed.port) $('mqttPort').value = parsed.port;
       if (parsed.topic) $('mqttTopic').value = parsed.topic;
+      if (typeof parsed.tls === 'boolean') $('mqttTls').checked = parsed.tls;
+      if (parsed.user) $('mqttUser').value = parsed.user;
     }
   } catch (_) {}
   toggleConnectionSettings();
@@ -495,6 +526,8 @@
   $('mqttHost').addEventListener('change', saveMqttSettings);
   $('mqttPort').addEventListener('change', saveMqttSettings);
   $('mqttTopic').addEventListener('change', saveMqttSettings);
+  $('mqttTls').addEventListener('change', saveMqttSettings);
+  $('mqttUser').addEventListener('change', saveMqttSettings);
 
   window.addEventListener('beforeunload', (event) => {
     if ([...pendingTracks].some((item) => !exportedTracks.has(item)) || (isRecording && currentPoints.length > 1 && !currentExported)) {
