@@ -60,7 +60,13 @@ Optional flags: `--mqtt-port` (default `1883`), `--mqtt-user`, `--mqtt-password`
 
 **NOTE:** Mosquitto is used for local testing only; it is known to be unstable. For production or cloud deployment, replace the broker address with your own MQTT server and configure TLS/authentication as needed.
 
+When `--trip-dir` is also set, NMEA received through MQTT goes through the same pipeline as UART input: it is recorded to the current trip and broadcast to connected WebSocket browsers.
+
 The browser-facing WebSocket interface is unchanged—open `bds_map.html` and enter the bridge's WebSocket address as usual.
+
+#### MQTT mode in the browser
+
+The dashboard's **連線方式** selector also offers **MQTT（透過代理）**, which subscribes to the broker directly from the browser without the Pi bridge. Enter the broker hostname (no `ws://` or path), a port from 1 to 65535, and the topic. On the HTTPS GitHub Pages site the page requires TLS: tick **使用 TLS 加密連線（wss）** and use the broker's secure WebSocket port (for example 8884 on Mosquitto/HiveMQ or 8084 on EMQX; plain `ws` is usually 9001). Optional username and password fields are sent in the MQTT CONNECT packet; the password is kept only in the page and never written to browser storage. Host, port, topic, TLS and username are remembered in this browser.
 
 ### Local HTTP on the Pi
 
@@ -147,3 +153,24 @@ updated service file again and run `systemctl --user daemon-reload` and
 
 After pulling future updates, run `systemctl --user restart holo-map.service`.
 If the checkout is elsewhere, adjust both paths in the installed service file.
+
+## Trip recording with gps_trips.py
+
+`gps_trips.py` is the Python module behind onboard trip recording. It provides:
+
+- `parse_fix(line)` — validates a NMEA GGA/RMC sentence (checksum, coordinate ranges) and returns `(latitude, longitude)` in decimal degrees, or `None` if invalid.
+- `TripRecorder(directory)` — appends valid fixes to a per-boot CSV file (`<boot-id>.csv`) in the given directory, at most once per second. It also repairs truncated trailing lines after an interrupted write.
+- `TripRecorder.response(connection, request)` — HTTP handler that lists all recorded trips (`GET /trips`) and exports a selected trip as GPX (`GET /trips/<id>.gpx`).
+
+When you run `uart_nmea_bridge.py` with `--trip-dir`, every valid NMEA fix is recorded to CSV **and** broadcast to connected WebSocket browsers at the same time; this also applies to NMEA received through `--mqtt-broker` when both options are enabled. The bridge also serves the trip HTTP endpoints on the same port, so your phone or laptop can download GPX files from `http://<pi-address>:8765/trips` without opening a browser on the Pi itself.
+
+Example usage together:
+
+```sh
+python uart_nmea_bridge.py --device /dev/serial0 --baud 115200 \
+  --host 0.0.0.0 --ws-port 8765 \
+  --trip-dir ~/.local/share/holo-map/trips
+```
+
+The systemd service in `deploy/holo-map.service` uses exactly this configuration. Trips are written to `~/.local/share/holo-map/trips/`, one CSV per boot, named by the Pi's boot ID. Recording continues without a browser or network connection; wait for GPS lock before driving and keep the Pi clock set for accurate GPX timestamps.
+

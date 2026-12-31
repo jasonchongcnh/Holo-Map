@@ -96,6 +96,19 @@ test('malformed history and GeoJSON null coordinates do not become zero position
   assert.match(page.get('status').className, /err/);
 });
 
+async function startMqtt(page, settings = {}) {
+  page.get('connMode').value = 'mqtt';
+  await page.get('connMode').dispatch('change');
+  page.get('mqttHost').value = settings.host ?? 'broker.example.test';
+  page.get('mqttPort').value = settings.port ?? '8884';
+  page.get('mqttTopic').value = settings.topic ?? 'holo-map/nmea';
+  page.get('mqttTls').checked = settings.tls ?? true;
+  if (settings.user) page.get('mqttUser').value = settings.user;
+  if (settings.password) page.get('mqttPassword').value = settings.password;
+  await page.get('btnRecord').click();
+  return page.mqttClients[page.mqttClients.length - 1];
+}
+
 test('mobile fit padding leaves usable map width', async () => {
   const page = loadPage('bds_map.html', { width: 375 });
   const socket = await start(page);
@@ -103,4 +116,126 @@ test('mobile fit padding leaves usable map width', async () => {
   await page.get('btnFit').click();
   const padding = page.maps[0].lastFit.padding;
   assert.ok(typeof padding === 'number' ? padding * 2 < 375 : padding.left + padding.right < 375);
+});
+
+test('MQTT mode on HTTPS requires TLS, subscribes and renders live fixes', async () => {
+  const page = loadPage('bds_map.html');
+  page.get('connMode').value = 'mqtt';
+  await page.get('connMode').dispatch('change');
+  assert.equal(page.get('mqttSettings').style.display, 'block');
+  assert.equal(page.get('wsSettings').style.display, 'none');
+  assert.equal(page.get('mqttTls').checked, true, 'TLS defaults on for HTTPS pages');
+  page.get('mqttHost').value = 'broker.example.test';
+  page.get('mqttTls').checked = false;
+  await page.get('btnRecord').click();
+  assert.equal(page.mqttClients.length, 0);
+  assert.match(page.get('status').className, /err/);
+  page.get('mqttTls').checked = true;
+  page.get('mqttPort').value = '8884';
+  await page.get('btnRecord').click();
+  assert.equal(page.mqttClients.length, 1);
+  const client = page.mqttClients[0];
+  assert.equal(client.host, 'broker.example.test');
+  assert.equal(client.port, 8884);
+  assert.equal(client.path, '/mqtt');
+  assert.equal(client.connectOptions.useSSL, true);
+  assert.equal(client.connectOptions.userName, undefined);
+  client.succeed();
+  assert.deepEqual(client.subscribed, ['holo-map/nmea']);
+  assert.match(page.get('status').className, /ok/);
+  client.message(firstFix);
+  client.message(secondFix);
+  assert.equal(page.get('coord').textContent, '48.117333, 11.516667');
+  assert.equal(page.get('speed').textContent, '41.5 km/h');
+  assert.equal(page.get('btnExport').disabled, false);
+  await page.get('btnRecord').click();
+  assert.equal(client.disconnectCalls, 1);
+  assert.equal(JSON.parse(page.stored.get('holo-map-tracks-v1')).length, 1);
+  assert.equal(page.timeouts.size, 0);
+});
+
+test('MQTT host and port inputs are validated before connecting', async () => {
+  const page = loadPage('bds_map.html');
+  page.get('connMode').value = 'mqtt';
+  await page.get('connMode').dispatch('change');
+  page.get('mqttTls').checked = true;
+  page.get('mqttHost').value = 'wss://broker.example.test';
+  await page.get('btnRecord').click();
+  assert.equal(page.mqttClients.length, 0);
+  assert.match(page.get('status').className, /err/);
+  page.get('mqttHost').value = 'broker.example.test';
+  for (const port of ['0', '65536', 'abc', '1e3']) {
+    page.get('mqttPort').value = port;
+    await page.get('btnRecord').click();
+    assert.equal(page.mqttClients.length, 0, `port ${port} should be rejected`);
+    assert.match(page.get('status').className, /err/);
+  }
+  page.get('mqttPort').value = '65535';
+  await page.get('btnRecord').click();
+  assert.equal(page.mqttClients.length, 1);
+  assert.equal(page.mqttClients[0].port, 65535);
+});
+
+test('MQTT credentials are sent but the password is never persisted', async () => {
+  const page = loadPage('bds_map.html');
+  page.get('connMode').value = 'mqtt';
+  await page.get('connMode').dispatch('change');
+  page.get('mqttHost').value = 'broker.example.test';
+  page.get('mqttPort').value = '8884';
+  page.get('mqttTopic').value = 'holo/map';
+  page.get('mqttTls').checked = true;
+  page.get('mqttUser').value = 'pilot';
+  page.get('mqttPassword').value = 'secret';
+  for (const id of ['mqttHost', 'mqttPort', 'mqttTopic', 'mqttTls', 'mqttUser', 'mqttPassword']) await page.get(id).dispatch('change');
+  await page.get('btnRecord').click();
+  const client = page.mqttClients[0];
+  assert.equal(client.connectOptions.userName, 'pilot');
+  assert.equal(client.connectOptions.password, 'secret');
+  const saved = page.stored.get('holo-map-mqtt-settings-v1');
+  assert.deepEqual(JSON.parse(saved), { host: 'broker.example.test', port: '8884', topic: 'holo/map', tls: true, user: 'pilot' });
+  assert.ok(!saved.includes('secret'));
+  const reloaded = loadPage('bds_map.html', { storage: Object.fromEntries(page.stored) });
+  assert.equal(reloaded.get('connMode').value, 'mqtt');
+  assert.equal(reloaded.get('mqttHost').value, 'broker.example.test');
+  assert.equal(reloaded.get('mqttPort').value, '8884');
+  assert.equal(reloaded.get('mqttTopic').value, 'holo/map');
+  assert.equal(reloaded.get('mqttTls').checked, true);
+  assert.equal(reloaded.get('mqttUser').value, 'pilot');
+  assert.equal(reloaded.get('mqttPassword').value, '');
+});
+
+test('MQTT reconnect replaces the client and ignores stale callbacks', async () => {
+  const page = loadPage('bds_map.html');
+  const first = await startMqtt(page);
+  first.succeed();
+  first.lose();
+  assert.match(page.get('status').className, /err/);
+  assert.equal(page.timeouts.size, 1);
+  first.succeed();
+  first.message(firstFix);
+  assert.equal(page.timeouts.size, 1, 'stale callbacks must not schedule extra reconnects');
+  assert.equal(page.get('coord').textContent, '—');
+  const reconnect = [...page.timeouts.values()][0];
+  page.timeouts.clear();
+  reconnect();
+  assert.equal(page.mqttClients.length, 2);
+  const second = page.mqttClients[1];
+  second.succeed();
+  assert.deepEqual(second.subscribed, ['holo-map/nmea']);
+  second.message(firstFix); second.message(secondFix);
+  assert.equal(page.get('btnExport').disabled, false);
+  await page.get('btnRecord').click();
+  assert.equal(second.disconnectCalls, 1);
+  assert.equal(page.timeouts.size, 0);
+});
+
+test('connection settings stay locked while recording', async () => {
+  const page = loadPage('bds_map.html');
+  await start(page);
+  const ids = ['connMode', 'bridgeUrl', 'mqttHost', 'mqttPort', 'mqttTopic', 'mqttTls', 'mqttUser', 'mqttPassword'];
+  for (const id of ids) assert.equal(page.get(id).disabled, true, `${id} should be disabled while recording`);
+  await page.get('btnRecord').click();
+  for (const id of ids) assert.equal(page.get(id).disabled, false, `${id} should be editable after stopping`);
+  assert.equal(page.get('modeHint').style.display, 'block');
+  assert.equal(page.get('modeHintMqtt').style.display, 'none');
 });

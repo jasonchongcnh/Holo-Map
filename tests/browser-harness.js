@@ -8,7 +8,7 @@ class Element {
   constructor(tagName = 'div', id = '') {
     this.tagName = tagName.toUpperCase(); this.id = id;
     this.children = []; this.listeners = new Map(); this.attributes = new Map();
-    this.textContent = ''; this.value = ''; this.disabled = false; this.style = {};
+    this.textContent = ''; this.value = ''; this.checked = false; this.disabled = false; this.style = {};
     this.clientWidth = 1024; this.clientHeight = 768;
     this.classList = { toggle() {}, add() {}, remove() {} };
   }
@@ -77,7 +77,22 @@ function loadPage(filename, options = {}) {
     loaded() { return true; }
     isStyleLoaded() { return true; }
   }
-  const maps = [], sockets = [];
+  const maps = [], sockets = [], mqttClients = [];
+  class FakeMqttClient {
+    constructor(host, port, path, clientId) {
+      this.host = host; this.port = port; this.path = path; this.clientId = clientId;
+      this.connectOptions = null; this.subscribed = []; this.disconnectCalls = 0;
+      this.onConnectionLost = null; this.onMessageArrived = null;
+      mqttClients.push(this);
+    }
+    connect(options) { this.connectOptions = options; }
+    subscribe(topic) { this.subscribed.push(topic); }
+    disconnect() { this.disconnectCalls++; }
+    succeed() { if (this.connectOptions && this.connectOptions.onSuccess) this.connectOptions.onSuccess({}); }
+    fail(response = { errorCode: 1, errorMessage: 'refused' }) { if (this.connectOptions && this.connectOptions.onFailure) this.connectOptions.onFailure(response); }
+    message(text) { if (this.onMessageArrived) this.onMessageArrived({ payloadString: text }); }
+    lose() { if (this.onConnectionLost) this.onConnectionLost({ errorCode: 7, errorMessage: 'lost' }); }
+  }
   class FakeSocket {
     static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
     constructor(url) { this.url = url; this.readyState = 0; this.closeCalls = 0; sockets.push(this); }
@@ -95,6 +110,7 @@ function loadPage(filename, options = {}) {
     navigator: options.navigator || {}, URL: BrowserURL, Blob, TextDecoder, TextEncoder,
     WebSocket: FakeSocket, innerWidth: options.width || 1024, innerHeight: 768,
     maplibregl: options.noMap ? undefined : { Map: FakeMap, Marker, Popup, LngLatBounds: Bounds, NavigationControl: class {} },
+    Paho: options.noPaho ? undefined : { MQTT: { Client: FakeMqttClient } },
     setTimeout(fn) { const id = ++timerId; timeouts.set(id, fn); return id; }, clearTimeout(id) { timeouts.delete(id); },
     setInterval(fn) { intervals.push(fn); return intervals.length; }, clearInterval() {},
     addEventListener(type, fn) { if (!windowEvents.has(type)) windowEvents.set(type, []); windowEvents.get(type).push(fn); },
@@ -108,7 +124,7 @@ function loadPage(filename, options = {}) {
   for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) if (match[1].trim()) vm.runInContext(match[1], context, { filename });
   if (options.mapLoad !== false) for (const map of maps) map.emit('load');
   return {
-    elements, maps, sockets, storage, stored, downloads, created, timeouts, intervals, context,
+    elements, maps, sockets, mqttClients, storage, stored, downloads, created, timeouts, intervals, context,
     get: (id) => { const el = elements.get(id); if (!el) throw new Error('Missing DOM id ' + id); return el; },
     async event(type, value = {}) { const event = { preventDefault() { this.defaultPrevented = true; }, ...value }; await Promise.all((windowEvents.get(type) || []).map((fn) => fn(event))); return event; },
   };
